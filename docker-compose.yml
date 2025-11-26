@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    networks:
+      - portfolio-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  market-data-service:
+    build:
+      context: ./market-data-service
+      dockerfile: Dockerfile
+    container_name: market-data-service
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - portfolio-network
+    restart: unless-stopped
+
+  portfolio-service:
+    build:
+      context: ./portfolio-service
+      dockerfile: Dockerfile
+    container_name: portfolio-service
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - MARKET_DATA_SERVICE_URL=http://market-data-service:3001
+    depends_on:
+      - market-data-service
+    networks:
+      - portfolio-network
+    restart: unless-stopped
+
+  alert-service:
+    build:
+      context: ./alert-service
+      dockerfile: Dockerfile
+    container_name: alert-service
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - MARKET_DATA_SERVICE_URL=http://market-data-service:3001
+      - CHECK_INTERVAL=*/5 * * * *
+    depends_on:
+      - market-data-service
+    networks:
+      - portfolio-network
+    restart: unless-stopped
+
+networks:
+  portfolio-network:
+    driver: bridge
